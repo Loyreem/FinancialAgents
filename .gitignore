@@ -1,0 +1,12 @@
+# Local data, experiments and credentials
+data/
+runtime/
+.env
+.env.*
+*.pem
+*.key
+*.sqlite*
+*.log
+__pycache__/
+.venv/
+.pytest_cache/

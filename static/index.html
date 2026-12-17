@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FA · BTC 策略回测</title>
+<link rel="stylesheet" href="/style.css">
+<header><div><strong>FA</strong> <b>策略研究室</b><span> /　历史回测</span></div><small>●　离线模拟　·　无实盘连接</small></header>
+<main>
+<div class="top"><div><h1>BTCUSDT <span>永续合约</span></h1><p>币安历史样本　 /　2026.07.01 – 10.31　 /　UTC</p></div>
+<button id="demo">对比 RSI 两种触发方式 ↗</button></div>
+<div class="layout">
+<aside>
+<form id="config">
+<h2>回测设置</h2>
+<label>交易策略<select name="strategy"><option value="macd">MACD 趋势</option><option value="rsi">RSI 反转</option><option value="turtle">海龟通道突破</option></select></label>
+<p id="rule"></p>
+<div class="pair">
+<label>主周期<select name="period"><option value="15">15 分钟</option><option selected value="60">1 小时</option><option value="240">4 小时</option></select></label>
+<label><span id="lookback">信号周期</span><input name="length" type="number" min="2" max="36" required value="9"></label>
+</div>
+<label>信号确认<select name="mode"><option value="close">主周期收盘确认</option><option value="preview">盘中触发 · 每分钟检查</option></select></label>
+<label>方向<select name="side"><option value="both">双向</option><option value="long">仅做多</option><option value="short">仅做空</option></select></label>
+<label>开始日期<input name="start" type="date" min="2026-07-01" max="2026-10-31" value="2026-10-01" required></label>
+<label>结束日期（含）<input name="end" type="date" min="2026-07-01" max="2026-10-31" value="2026-10-31" required></label>
+<label>每笔仓位占权益（%）<input type="number" name="size" value="20" min="1" max="100" step="any" required></label>
+<div class="pair">
+<label>止损 %<input type="number" name="stop" value="1.5" min="0.1" max="30" step="any" required></label>
+<label>止盈 %<input type="number" name="take" value="3" min="0.1" max="50" step="any" required></label>
+<label>单边费率 %<input type="number" name="fee" value="0.05" min="0" max="1" step="any" required></label>
+<label>单边滑点 %<input type="number" name="slip" value="0.02" min="0" max="1" step="any" required></label>
+</div>
+<button class="primary" type="submit">运行回测　→</button>
+<p>初始资金 10,000 USDT。费率和滑点为演示假设，与实际账户无关。</p>
+</form>
+</aside>
+<section>
+<div id="message" role="status"></div>
+<div class="card" id="compare" hidden></div>
+<div id="kpis"></div>
+<div class="card">
+<div class="row"><h2>账户权益 <span>USDT</span></h2><span id="caption"></span></div>
+<div id="curve"></div>
+</div>
+<div class="card">
+<div class="row"><h2>价格与成交</h2><div class="controls"><button id="prev" aria-label="向前翻页">←</button> <button id="latest">最近</button> <button id="next" aria-label="向后翻页">→</button></div></div>
+<div id="bars"></div>
+<div class="row info"><span id="dates"></span><span>▲ 开多　▼ 开空　◆ 平仓</span></div>
+</div>
+<div class="card">
+<div class="row"><h2>成交明细 <span id="num"></span></h2><span>点选一笔定位 K 线</span></div>
+<p id="detail"></p>
+<div class="scroll"><table><thead><tr><th>方向</th><th>开仓 UTC</th><th>成交价</th><th>平仓 UTC</th><th>成交价</th><th>原因</th><th>净盈亏</th></tr></thead><tbody id="trades"></tbody></table></div>
+</div>
+<div class="card">
+<h2>计算口径</h2>
+<p>只使用已结束的分钟线。信号产生后在下一分钟开盘模拟成交。止盈止损均按触发后市价退出，同一分钟同时触及两者时先计止损，跳空按开盘价计算。期末按最后收盘价退出。滑点已计入成交价，净盈亏已扣双边手续费及历史资金费，负资金费表示收到。最大回撤按每分钟末的含浮盈亏权益计算，图中按主周期采样。</p>
+</div>
+</section>
+</div>
+</main>
+<script src="/app.js"></script>
+</html>
