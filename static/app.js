@@ -89,6 +89,16 @@ $('next').onclick=()=>{offset+=60;candles()};
 $('latest').onclick=()=>{offset=current.bars.length;candles()};
 function render(r){
   current=r;
+  const m=r.history;
+  $('identity').replaceChildren();
+  if(m){
+    const tag=document.createElement('b'), ids=document.createElement('small');
+    tag.textContent='回测 #'+m.id;
+    ids.textContent='行情 '+m.data_hash.slice(0,8)+'  /  代码 '+m.code_hash.slice(0,8);
+    ids.title=m.data_hash+' / '+m.code_hash;
+    $('identity').append(tag,savedAt(m)+' 北京时间 · '+m.source,ids);
+  }else $('identity').textContent='默认预览 · 点击「运行回测」保存一份结果';
+  markCurrent();
   const c=r.config;
   for(const [k,v] of Object.entries(c))fields.namedItem(k).value=v;
   rule(false);
@@ -106,21 +116,133 @@ function render(r){
   selectTrade(r.trades.length-1);
   $('trades').parentElement.scrollTop=$('trades').parentElement.scrollHeight;
 }
-async function request(cfg){
-  const result=await fetch('/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cfg)});
+async function api(url, cfg){
+  const result=await fetch(url,cfg?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cfg)}:{});
   const body=await result.json();
   if(!result.ok)throw Error(body.error||'参数有误');
   return body;
 }
-async function run(compare=false){
+const savedAt=r=>new Date(r.created_utc).toLocaleString('sv-SE',{timeZone:'Asia/Shanghai'});
+const records=$('records');
+let summaries=[], selectedIds=[], busy=false;
+
+function markCurrent(){
+  for(const tr of records.rows)tr.classList.toggle('active', Number(tr.dataset.id)===current?.history?.id);
+}
+function compareSelected(){
+  const box=$('difference');
+  box.hidden=selectedIds.length!==2;
+  for(const input of records.querySelectorAll('input')){
+    input.disabled=!input.checked && !box.hidden;
+  }
+  $('notice').textContent=!summaries.length?'还没有历史记录，手动运行一次回测后会自动保存。':
+    selectedIds.length===1?'已选 1 条，请再勾选一条。':!box.hidden?'已选 2 条，取消一个勾选可更换对比对象。':'';
+  if(box.hidden)return;
+  const [a,b]=selectedIds.map(key=>summaries.find(x=>x.id===key));
+  const same=a.config.start===b.config.start && a.config.end===b.config.end && a.data_hash===b.data_hash;
+  const rows=[
+    ['净收益率',pct],['最大回撤',r=>fmt(r.drawdown)+'%'],['净盈亏',r=>fmt(r.pnl)],
+    ['手续费',r=>fmt(r.fees)],['资金费',r=>fmt(r.funding)],['成交笔数',r=>r.trade_count]
+  ];
+  const labels={strategy:'策略',length:'指标周期',period:'主周期（分钟）',mode:'信号确认',side:'方向',
+    start:'开始日期',end:'结束日期',size:'仓位 %',fee:'单边费率 %',slip:'单边滑点 %',stop:'止损 %',take:'止盈 %'};
+  const names={...modes,macd:'MACD',rsi:'RSI',turtle:'海龟',both:'双向',short:'仅做空',long:'仅做多'};
+  for(const k of Object.keys(labels)){
+    if(a.config[k]!==b.config[k])rows.push([labels[k],r=>names[r.config[k]]??r.config[k]]);
+  }
+  box.replaceChildren();
+  const heading=document.createElement('strong');
+  heading.textContent='结果与参数差异 · 金额单位 USDT';
+  box.append(heading);
+  if(!same||a.code_hash!==b.code_hash){
+    const note=document.createElement('p');
+    note.textContent='注意：回测区间、行情文件或代码版本不同，不能直接把收益差异归因于参数。';
+    box.append(note);
+  }
+  const table=document.createElement('table'), wrap=document.createElement('div');
+  wrap.className='scroll';
+  const header=table.createTHead().insertRow();
+  for(const name of ['对比项','#'+a.id,'#'+b.id]){
+    const th=document.createElement('th');th.textContent=name;header.append(th);
+  }
+  const body=table.createTBody();
+  for(const [label,read] of rows){
+    const tr=body.insertRow();
+    for(const text of [label,read(a),read(b)])tr.insertCell().textContent=text;
+  }
+  wrap.append(table);box.append(wrap);
+}
+function drawHistory(){
+  records.replaceChildren();
+  $('total').textContent=summaries.length;
+  selectedIds=selectedIds.filter(id=>summaries.some(item=>item.id===id));
+  for(const r of summaries){
+    const c=r.config,tr=records.insertRow();
+    tr.dataset.id=r.id;
+    const pick=document.createElement('input');
+    pick.type='checkbox';
+    pick.checked=selectedIds.includes(r.id);
+    pick.setAttribute('aria-label','对比回测 '+r.id);
+    pick.onchange=()=>{
+      selectedIds=pick.checked?[...selectedIds,r.id]:selectedIds.filter(id=>id!==r.id);
+      compareSelected();
+    };
+    tr.insertCell().append(pick);
+    const open=document.createElement('button');
+    open.textContent='#'+r.id;
+    tr.insertCell().append(open);
+    tr.onclick=e=>{if(!tr.cells[0].contains(e.target))loadSaved(r.id,true)};
+    for(const text of [savedAt(r),info[c.strategy]?.[0]??c.strategy,c.period+'m',modes[c.mode],
+        c.start.slice(5)+' 至 '+c.end.slice(5),r.trade_count,pct(r),fmt(r.drawdown)+'%']){
+      tr.insertCell().textContent=text;
+    }
+    tr.cells[8].className=tone(r.pnl);
+  }
+  markCurrent();
+  compareSelected();
+}
+function setBusy(value){
+  busy=value;
+  $('demo').disabled=$('refresh').disabled=form.querySelector('button').disabled=value;
+}
+async function loadSaved(id,focus=false){
+  if(busy)return;
+  setBusy(true);
+  try{
+    const saved=await api('/history/'+id);
+    $('message').textContent='';
+    $('compare').hidden=true;
+    render(saved);
+    if(focus){
+      toggleHistory(false);
+      $('identity').scrollIntoView({block:'center'});
+    }
+  }catch(e){$('message').textContent='未能打开回测 #'+id+' · '+e.message}
+  finally{setBusy(false)}
+}
+async function listHistory(){
+  summaries=await api('/history');
+  drawHistory();
+}
+function toggleHistory(show){
+  $('archive').hidden=!show;
+  $('historyBtn').setAttribute('aria-expanded',String(show));
+}
+$('historyBtn').onclick=()=>toggleHistory($('archive').hidden);
+$('collapse').onclick=()=>toggleHistory(false);
+$('refresh').onclick=async()=>{
+  try{await listHistory()}catch(e){$('notice').textContent=e.message}
+};
+async function run(compare=false, preview=false){
+  if(busy)return;
   const cfg=Object.fromEntries(new FormData(form));
   for(const key of ['period','length','stop','take','fee','slip','size'])cfg[key]=Number(cfg[key]);
   $('message').textContent='正在按分钟回放…';
   $('compare').hidden=true;
-  $('demo').disabled=form.querySelector('button').disabled=true;
+  setBusy(true);
   try{
     if(compare){
-      const runs=await Promise.all(['close','preview'].map(mode=>request({strategy:'rsi',length:14,mode})));
+      const runs=await Promise.all(['close','preview'].map(mode=>api('/run',{strategy:'rsi',length:14,mode})));
       const box=$('compare');
       box.innerHTML='<h2>同一组 RSI 参数，仅改变信号确认方式</h2><em>2026 年 10 月 · 1 小时 · 点击结果切换到对应明细</em><br>';
       for(const r of runs){
@@ -131,11 +253,24 @@ async function run(compare=false){
       }
       box.hidden=false;
       render(runs[0]);
-    }else render(await request(cfg));
+    }else render(await api(preview?'/preview':'/run',cfg));
     $('message').textContent='';
   }catch(e){$('message').textContent='回测未更新 · '+e.message}
-  finally{$('demo').disabled=form.querySelector('button').disabled=false}
+  finally{
+    if(!preview){
+      try{await listHistory()}catch(e){$('message').textContent+=' 历史列表未更新 · '+e.message}
+    }
+    setBusy(false);
+  }
 }
 form.onsubmit=e=>{e.preventDefault();run()};
 $('demo').onclick=()=>run(true);
-run();
+async function start(){
+  setBusy(true);
+  try{await listHistory()}
+  catch(e){$('message').textContent='无法读取历史 · '+e.message;return}
+  finally{setBusy(false)}
+  if(summaries.length)await loadSaved(summaries[0].id);
+  else await run(false,true);
+}
+start();
