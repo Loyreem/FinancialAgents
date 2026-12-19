@@ -1,5 +1,6 @@
 import unittest
-from engine import FILE, exit_price, minute, run
+from engine import exit_price, minute, run
+from market_case import ReplayCase
 from signals import Signal
 
 
@@ -42,22 +43,20 @@ class Mechanics(unittest.TestCase):
             run(dict(start='2026-10-03',end='2026-10-02'))
 
 
-@unittest.skipUnless(FILE.exists(), 'local market data required')
-class OctoberReplay(unittest.TestCase):
+class StrategyReplay(ReplayCase):
     def test_rsi_regression(self):
-        opts = dict(strategy='rsi', length=14)
+        opts = dict(self.dates, strategy='rsi', length=14)
         closed = run(opts)
         preview = run(dict(opts, mode='preview'))
-        self.assertEqual(len(closed['trades']), 14)
-        self.assertAlmostEqual(closed['pnl'], 24.97, places=2)
-        self.assertEqual(len(preview['trades']), 15)
-        self.assertAlmostEqual(preview['pnl'], -8.56, places=2)
-        self.assertEqual(preview['trades'][0]['opened'], minute('2026-10-02')+247)
+        self.assertEqual([len(closed['trades']), len(preview['trades'])], self.counts)
+        self.assertAlmostEqual(closed['pnl'], self.net[0], places=2)
+        self.assertAlmostEqual(preview['pnl'], self.net[1], places=2)
+        self.assertEqual(preview['trades'][0]['opened'], self.first_preview)
 
     def test_ledger(self):
         for name, length in [('turtle',20), ('macd',9), ('rsi',14)]:
             for mode in ('preview','close'):
-                r = run(dict(strategy=name,length=length,mode=mode))
+                r = run(dict(self.dates, strategy=name,length=length,mode=mode))
                 self.assertEqual({p['side'] for p in r['trades']}, {-1,1})
                 self.assertAlmostEqual(sum(p['net'] for p in r['trades']), r['pnl'])
                 self.assertAlmostEqual(r['curve'][-1][1],r['equity'])
@@ -68,9 +67,10 @@ class OctoberReplay(unittest.TestCase):
                         self.assertEqual(p['opened'] % 60, 0)
 
     def test_no_double_charging(self):
-        r = run(dict(side='short', fee=0, slip=0))
+        r = run(dict(self.dates, side='short', fee=0, slip=0))
         self.assertTrue(r['trades'])
         self.assertEqual(r['fees'], 0.)
+        self.assertNotEqual(r['funding'], 0.)
         self.assertTrue(all(p['side']==-1 for p in r['trades']))
         gross = sum((p['entry']-p['price'])*p['qty'] for p in r['trades'])
         self.assertAlmostEqual(r['pnl'], gross-r['funding'])

@@ -1,4 +1,5 @@
 # Local data, experiments and credentials
+node-path.local
 data/
 runtime/
 .env

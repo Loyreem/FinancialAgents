@@ -15,6 +15,7 @@ from urllib.request import urlopen
 import engine
 from app import BacktestServer
 from history import History
+from market_case import ReplayCase
 
 
 @contextmanager
@@ -121,16 +122,19 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(old['history'], meta)
         self.assertEqual(old['trades'], [])
 
-    @unittest.skipUnless(engine.FILE.exists(), 'local market data required')
+
+class SavedReplay(ReplayCase):
     def test_restart_without_market_data(self):
+        params = dict(self.dates, strategy='rsi', length=14)
         with serve(self.db) as call:
-            preview = call('/preview', {'strategy':'rsi', 'length':14})
+            preview = call('/preview', params)
             self.assertEqual(call('/history'), [])
             with self.assertRaises(HTTPError) as failed:
                 call('/run', {'fee':-5})
             self.assertEqual(failed.exception.code,400)
             self.assertEqual(call('/history'), [])
-            saved = call('/run', {'strategy':'rsi', 'length':14})
+            saved = call('/run', params)
+            self.assertEqual(len(saved['trades']), self.counts[0])
             self.assertEqual(saved, dict(preview, history=saved['history']))
         with patch.object(engine, 'FILE', self.db.parent / 'missing.gz'), serve(self.db) as call:
             with patch.object(engine, 'run', side_effect=AssertionError('unexpected recompute')):
@@ -141,13 +145,12 @@ class HistoryTests(unittest.TestCase):
                     call('/history/999')
                 self.assertEqual(missing.exception.code,404)
 
-    @unittest.skipUnless(engine.FILE.exists(), 'local market data required')
     def test_two_simultaneous_rsi_runs(self):
         with serve(self.db) as call, ThreadPoolExecutor(max_workers=2) as pool:
             def submit(mode):
-                return call('/run', dict(strategy='rsi', length=14, mode=mode))
+                return call('/run', dict(self.dates, strategy='rsi', length=14, mode=mode))
             results = list(pool.map(submit, ('close','preview')))
-            self.assertEqual([len(r['trades']) for r in results], [14,15])
+            self.assertEqual([len(r['trades']) for r in results], self.counts)
             overview = call('/history')
             self.assertEqual([row['id'] for row in overview], [2,1])
             for item in overview:
