@@ -4,10 +4,23 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FA · BTC 策略回测</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/history.css">
 <header><div><strong>FA</strong> <b>策略研究室</b><span> /　历史回测</span></div><small>●　离线模拟　·　无实盘连接</small></header>
 <main>
 <div class="top"><div><h1>BTCUSDT <span>永续合约</span></h1><p>币安历史样本　 /　2026.07.01 – 10.31　 /　UTC</p></div>
-<button id="demo">对比 RSI 两种触发方式 ↗</button></div>
+<div class="actions"><button id="demo">对比 RSI 两种触发方式 ↗</button>
+<button id="historyBtn" aria-controls="archive" aria-expanded="false">历史记录 <span id="total"></span></button></div></div>
+<section id="archive" class="card" hidden>
+<div class="row"><h2>历史回测 <span>仅保存在本机</span></h2>
+<div class="controls"><button id="refresh">刷新列表</button> <button id="collapse">收起</button></div></div>
+<p>点编号查看当时的图表和成交。勾选两条记录，对比参数与结果。回测区间使用 UTC。</p>
+<div class="scroll">
+<table><thead><tr><th>对比</th><th>编号</th><th>保存时间（北京时间）</th><th>策略</th><th>周期</th><th>信号</th><th>回测区间</th><th>成交</th><th>净收益率</th><th>最大回撤</th></tr></thead>
+<tbody id="records"></tbody></table>
+</div>
+<p id="notice" role="status"></p>
+<div id="difference" hidden></div>
+</section>
 <div class="layout">
 <aside>
 <form id="config">
@@ -35,6 +48,7 @@
 </aside>
 <section>
 <div id="message" role="status"></div>
+<div id="identity"></div>
 <div class="card" id="compare" hidden></div>
 <div id="kpis"></div>
 <div class="card">

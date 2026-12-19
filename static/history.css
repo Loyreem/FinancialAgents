@@ -1,0 +1,16 @@
+.actions{display:flex;flex-wrap:wrap;gap:8px}
+#historyBtn{background:#173e70;color:white;border-color:#173e70}
+#total{color:#c0d9ff}
+#archive .scroll{max-height:245px;margin-top:14px}
+#archive input[type=checkbox]{width:16px;height:16px;margin:0;cursor:pointer}
+#records button{border:0;background:none;padding:3px 6px;font-size:13px;text-decoration:underline}
+#difference{margin-top:12px;padding:12px;background:#f4f8ff;border-radius:8px}
+#difference .scroll{max-height:none;margin-top:8px}
+#difference th,#difference td{padding:5px 10px}
+#difference th{background:#e6effa}
+#difference tbody tr{cursor:default}
+#notice{color:#335384}
+#identity:not(:empty){display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;font-size:12px;color:#4c6583;margin-bottom:12px}
+#identity b{color:#235898;background:#e2edff;border-radius:6px;padding:4px 8px}
+#identity small{font-size:11px;color:#5b728b}
+#archive [type=checkbox]:disabled{cursor:default}
