@@ -4,6 +4,7 @@ import re
 import sqlite3
 import sys
 import webbrowser
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -20,9 +21,10 @@ class BacktestServer(ThreadingHTTPServer):
         self.data_hash = None
         if engine.FILE.is_file():
             try:
-                self.data_hash = file_hash(engine.FILE)
-                engine.tape()
-            except (OSError, ValueError, EOFError):
+                digest = file_hash(engine.FILE)
+                if engine.tape():
+                    self.data_hash = digest
+            except (OSError, ValueError, EOFError, zlib.error):
                 self.data_hash = None
         super().__init__(address, Handler)
 
@@ -50,7 +52,7 @@ class Handler(BaseHTTPRequestHandler):
                 if result is None:
                     return self.send_json({"error": "找不到该次回测"}, 404)
                 return self.send_json(result)
-        except (sqlite3.Error, OSError, ValueError, EOFError):
+        except (sqlite3.Error, OSError, ValueError, EOFError, zlib.error):
             return self.send_json({"error": "无法读取历史记录，请检查本地数据库"}, 500)
         files = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'),
                  '/history.css': ('history.css', 'text/css'),
@@ -61,11 +63,19 @@ class Handler(BaseHTTPRequestHandler):
         name, mime = resource
         self.respond((STATIC / name).read_bytes(), mime)
 
+    def replay(self, request_id, request):
+        saved = self.server.history.for_request(request_id)
+        if saved is None:
+            return False
+        if saved["config"] != engine.settings(request):
+            self.send_json({"error": "同一请求编号不能用于不同的回测参数"}, 409)
+        else:
+            self.send_json(saved)
+        return True
+
     def do_POST(self):
         if self.path not in ('/run', '/preview') or self.headers.get_content_type() != 'application/json':
             return self.send_error(400)
-        if self.server.data_hash is None:
-            return self.send_json({"error": "本地行情不可用，可继续查看历史。恢复行情后请重启服务。"}, 503)
         try:
             size = int(self.headers.get("Content-Length", 0))
             if not 1 <= size <= 4096:
@@ -73,12 +83,28 @@ class Handler(BaseHTTPRequestHandler):
             request = json.loads(self.rfile.read(size))
             if not isinstance(request, dict) or set(request) - set(engine.DEFAULT):
                 raise ValueError("未知参数")
+            request_id = self.headers.get("Idempotency-Key")
+            if request_id is not None:
+                if self.path != '/run' or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", request_id):
+                    raise ValueError("无效回测请求编号")
+                if self.replay(request_id, request):
+                    return
+            if self.server.data_hash is None:
+                return self.send_json({"error": "本地行情不可用，可继续查看历史。恢复行情后请重启服务。",
+                                       "retryable": False}, 503)
             result = engine.run(request)
             if self.path == '/run':
-                result['history'] = self.server.history.save(result, self.server.data_hash, CODE_HASH)
+                try:
+                    result['history'] = self.server.history.save(
+                        result, self.server.data_hash, CODE_HASH, request_id)
+                except sqlite3.IntegrityError:
+                    # A concurrent copy may have committed between lookup and save.
+                    if request_id and self.replay(request_id, request):
+                        return
+                    raise
             self.send_json(result)
         except sqlite3.Error:
-            self.send_json({"error": "回测未保存，请检查本地数据库和剩余磁盘空间"}, 500)
+            self.send_json({"error": "无法确认保存结果，请检查本地数据库和剩余磁盘空间"}, 500)
         except (TypeError, KeyError, ValueError, AttributeError, OverflowError) as exc:
             self.send_json(dict(error=str(exc)), 400)
 

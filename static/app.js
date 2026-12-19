@@ -116,11 +116,20 @@ function render(r){
   selectTrade(r.trades.length-1);
   $('trades').parentElement.scrollTop=$('trades').parentElement.scrollHeight;
 }
-async function api(url, cfg){
-  const result=await fetch(url,cfg?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cfg)}:{});
-  const body=await result.json();
-  if(!result.ok)throw Error(body.error||'参数有误');
-  return body;
+async function api(url, cfg, requestId){
+  const options=cfg?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cfg)}:{};
+  if(requestId){
+    options.headers['Idempotency-Key']=requestId;
+    options.signal=AbortSignal.timeout(30000);
+  }
+  const result=await fetch(url,options);
+  if(!result.ok){
+    const body=await result.json().catch(()=>({}));
+    const error=Error(body.error||'请求失败 HTTP '+result.status);
+    error.retryable=body.retryable??(result.status>=500 || [408,429].includes(result.status));
+    throw error;
+  }
+  return result.json();
 }
 const savedAt=r=>new Date(r.created_utc).toLocaleString('sv-SE',{timeZone:'Asia/Shanghai'});
 const records=$('records');
@@ -233,7 +242,45 @@ $('collapse').onclick=()=>toggleHistory(false);
 $('refresh').onclick=async()=>{
   try{await listHistory()}catch(e){$('notice').textContent=e.message}
 };
-async function run(compare=false, preview=false){
+async function runMode(job){
+  if(job.result)return;
+  const cfg={strategy:'rsi',length:14,mode:job.mode};
+  try{
+    job.result=await api('/run',cfg,job.id);
+  }catch(error){
+    if(error.retryable===false)throw error;
+    $('message').textContent=modes[job.mode]+'暂未确认，1 秒后自动重试这项回测…';
+    await new Promise(resolve=>setTimeout(resolve,1000));
+    job.result=await api('/run',cfg,job.id);
+  }
+}
+async function compareRSI(jobs){
+  const outcomes=await Promise.allSettled(jobs.map(runMode));
+  const runs=jobs.filter(job=>job.result).map(job=>job.result);
+  const errors=[];
+  outcomes.forEach((outcome,i)=>{
+    if(outcome.status==='rejected')errors.push(modes[jobs[i].mode]+' · '+outcome.reason.message);
+  });
+  const box=$('compare');
+  box.innerHTML='<h2>同一组 RSI 参数，仅改变信号确认方式</h2><em>2026 年 10 月 · 1 小时 · 点击结果切换到对应明细</em><br>';
+  for(const r of runs){
+    const btn=document.createElement('button');
+    btn.textContent=modes[r.config.mode]+' #'+r.history.id+'　'+pct(r)+'　'+r.trades.length+' 笔';
+    btn.onclick=()=>render(r);
+    box.append(btn);
+  }
+  if(errors.length){
+    const retry=document.createElement('button');
+    retry.textContent=runs.length?'仅重试未完成的一项':'重试两项';
+    retry.onclick=()=>run(jobs);
+    box.append(retry);
+  }
+  box.hidden=false;
+  if(runs.length)render(runs[0]);
+  const status=runs.length?'已保存 '+modes[runs[0].config.mode]+' #'+runs[0].history.id:'两项均未确认，本次对比未更新';
+  $('message').textContent=errors.length?[status,...errors].join('。'):'';
+}
+async function run(jobs=null, preview=false){
   if(busy)return;
   const cfg=Object.fromEntries(new FormData(form));
   for(const key of ['period','length','stop','take','fee','slip','size'])cfg[key]=Number(cfg[key]);
@@ -241,20 +288,11 @@ async function run(compare=false, preview=false){
   $('compare').hidden=true;
   setBusy(true);
   try{
-    if(compare){
-      const runs=await Promise.all(['close','preview'].map(mode=>api('/run',{strategy:'rsi',length:14,mode})));
-      const box=$('compare');
-      box.innerHTML='<h2>同一组 RSI 参数，仅改变信号确认方式</h2><em>2026 年 10 月 · 1 小时 · 点击结果切换到对应明细</em><br>';
-      for(const r of runs){
-        const btn=document.createElement('button');
-        btn.textContent=modes[r.config.mode]+'　'+pct(r)+'　'+r.trades.length+' 笔';
-        btn.onclick=()=>render(r);
-        box.append(btn);
-      }
-      box.hidden=false;
-      render(runs[0]);
-    }else render(await api(preview?'/preview':'/run',cfg));
-    $('message').textContent='';
+    if(jobs)await compareRSI(jobs);
+    else{
+      render(await api(preview?'/preview':'/run',cfg));
+      $('message').textContent='';
+    }
   }catch(e){$('message').textContent='回测未更新 · '+e.message}
   finally{
     if(!preview){
@@ -264,13 +302,13 @@ async function run(compare=false, preview=false){
   }
 }
 form.onsubmit=e=>{e.preventDefault();run()};
-$('demo').onclick=()=>run(true);
+$('demo').onclick=()=>run(['close','preview'].map(mode=>({mode,id:crypto.randomUUID()})));
 async function start(){
   setBusy(true);
   try{await listHistory()}
   catch(e){$('message').textContent='无法读取历史 · '+e.message;return}
   finally{setBusy(false)}
   if(summaries.length)await loadSaved(summaries[0].id);
-  else await run(false,true);
+  else await run(null,true);
 }
 start();
