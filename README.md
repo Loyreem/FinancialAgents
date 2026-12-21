@@ -26,7 +26,7 @@
 - `app.py` 提供本地网页和 POST /run 接口。网页把参数发给 Python，取回 JSON 后绘图。
 - `signals.py` 只生成方向，包含 MACD 交叉、RSI 回穿与简化海龟通道突破。
 - `engine.py` 逐分钟推进，先结算已有仓位的资金费，再处理待成交指令、止损止盈和新信号。滑点已反映在价格中。多空共用一个仓位，数量向下取整到 0.001 BTC。双向指可做多或做空，持仓时忽略新信号。期末强制平仓。首版不模拟订单簿、排队、杠杆强平、账户层风控、接管或多策略组合。
-- `tests/test_engine.py` 包含合成行情和本地历史测试。运行 `python -B -m unittest discover -s tests -v`。行情缺失时本地历史测试会跳过。
+- `tests/test_engine.py` 检查信号触发、成交时机和交易成本。`tests/test_history.py` 检查历史保存、重试与并发请求。
 - `static/` 本地 HTML、CSS 和 JavaScript，无第三方脚本。首页恢复最新一次已保存结果。没有历史时显示一次默认预览。
 - `history.py` 管理 SQLite 数据库 `runtime/backtests.sqlite`。点击「运行回测」保存一次，点击「对比 RSI 两种触发方式」分别保存两项成功的结果。查看与刷新不增加记录。历史记录仅在当前电脑上，Git 不跟踪数据库。旧版页面未存盘的回测无法恢复。
 
@@ -36,7 +36,18 @@
 
 若只收到一项结果，可在当前对比框点击「仅重试未完成的一项」。每个模式有独立的请求编号（`Idempotency-Key`）。重试沿用原编号，服务端发现已保存的结果就直接返回。重新点击顶部「对比 RSI 两种触发方式」会发起两次新实验。刷新页面后可在历史记录中核对已保存的结果。
 
-运行 `python -B -m unittest discover -s tests -v` 检查后台。如已安装 Node.js 20 或更新版本，可用 `node --test tests/comparison.test.js` 模拟网页重试。启动项目无需 Node.js。
+## 自动测试
+
+在项目根目录运行 `python -B check.py`。使用 Python 3.11 和 Node.js 24。启动网页本身只需要 Python。
+
+看到最后一行 `All checks passed.` 表示前后端检查全部通过。若终端找不到 Node.js，可以在项目根目录新建 `node-path.local`，用一行写入本机可信的 Node.js 可执行文件绝对路径，不加引号。检查脚本会优先使用系统路径中的 Node.js。Git 忽略此本机配置。
+
+GitHub Actions 的 `Backtest checks` 在向 main 提交或更新 PR、推送到 main 时执行相同命令。测试失败、跳过或没有找到测试都会让检查失败。测试只使用本机临时文件和本地 HTTP 服务，无需下载行情或提供交易密钥。
+
+- **固定样本**。`tests/fixtures/prices.csv` 存放 10 个虚构价格点。测试按分钟补齐中间价格，前两天预热，后三天回测，每 8 小时模拟一笔资金费结算。RSI 收盘确认应成交 4 笔，盘中触发应成交 5 笔。该样本只验证程序行为。
+- **本地真实行情**。准备好 `data/btc.csv.gz` 后，运行 `python -B -m unittest discover -s tests -p local_october.py -v`，用 2026 年 10 月的完整数据另跑 5 项检查。行情缺失会报错。该文件保留在本机。
+
+想单独检查后台可运行 `python -B -m unittest discover -s tests -v`。单独检查网页重试逻辑可运行 `node --test tests/comparison.test.js`。
 
 ## 查看历史
 
