@@ -4,10 +4,10 @@ import gzip
 import math
 from datetime import date
 from functools import lru_cache
-from pathlib import Path
+
+from settings import MARKET_FILE as FILE
 from signals import Signal
 
-FILE = Path(__file__).parent / "data" / "btc.csv.gz"
 FIRST, LAST = "2026-07-01", "2026-10-31"
 CAPITAL = 10000.
 DEFAULT = dict(strategy="macd", length=9, period=60, mode="close", side="both",

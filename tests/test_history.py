@@ -73,6 +73,21 @@ class HistoryTests(unittest.TestCase):
             self.assertEqual(call('/run', self.params, 'job-1'), original)
             self.assertEqual(len(call('/history')), 2)
 
+    def test_access_logs_exclude_request_details(self):
+        with self.local_server() as call, self.assertLogs("fa.web", level="INFO") as logs:
+            call("/history?token=private-query")
+            call("/run", self.params, "private-header")
+            with self.assertRaises(HTTPError):
+                call("/private-path")
+            with self.assertRaises(HTTPError):
+                call("/run", {"private-body": True})
+        output = "\n".join(logs.output)
+        self.assertIn("GET /history 200", output)
+        self.assertIn("POST /run 200", output)
+        self.assertIn("GET other 404", output)
+        self.assertIn("POST /run 400", output)
+        self.assertNotIn("private-", output)
+
     def test_concurrent_duplicate_rolls_back_extra_snapshot(self):
         barrier = Barrier(2, timeout=5)
         save = History.save

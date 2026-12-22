@@ -9,7 +9,7 @@ from io import TextIOWrapper
 from pathlib import Path
 from zipfile import ZipFile
 
-TARGET = Path(__file__).parent / "data" / "btc.csv.gz"
+from settings import MARKET_FILE as TARGET
 
 
 def build(folder):
