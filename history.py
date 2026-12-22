@@ -7,8 +7,8 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
+from settings import DB_FILE as DB
 
-DB = Path(__file__).parent / "runtime" / "backtests.sqlite"
 SOURCE = "Binance BTCUSDT · 1m"
 
 

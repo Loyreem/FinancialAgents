@@ -1,5 +1,6 @@
 """Local-only backtest demo. No exchange connection or AI credentials."""
 import json
+import logging
 import re
 import sqlite3
 import sys
@@ -8,15 +9,18 @@ import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
-import engine
-from history import DB, History, file_hash
 
-STATIC = Path(__file__).parent / 'static'
-CODE_HASH = file_hash(Path(engine.__file__), Path(__file__).with_name("signals.py"))
+import engine
+from history import History, file_hash
+from settings import DB_FILE, ROOT, STATIC_DIR, log_level
+
+LOG = logging.getLogger("fa.web")
+LOG.addHandler(logging.NullHandler())
+CODE_HASH = file_hash(Path(engine.__file__), ROOT / "signals.py")
 
 
 class BacktestServer(ThreadingHTTPServer):
-    def __init__(self, address, database=DB):
+    def __init__(self, address, database=DB_FILE):
         self.history = History(database)
         self.data_hash = None
         if engine.FILE.is_file():
@@ -30,6 +34,22 @@ class BacktestServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def log_request(self, code="-", size="-"):
+        # Never print raw request lines, query strings, headers or request bodies.
+        method = self.command if self.command in ("GET", "POST") else "OTHER"
+        path = getattr(self, "path", "").partition("?")[0]
+        route = path if path in ("/", "/run", "/preview", "/history") else "other"
+        if path.startswith("/history/"):
+            route = "/history/*"
+        level = logging.INFO
+        if isinstance(code, int) and code >= 400:
+            level = logging.ERROR if code >= 500 else logging.WARNING
+        LOG.log(level, "%s %s %s", method, route, code)
+
+    def log_error(self, format, *args):
+        # send_error also calls log_request with the status code.
+        pass
+
     def send_json(self, value, code=200):
         self.respond(json.dumps(value, allow_nan=False).encode(), 'application/json', code)
 
@@ -61,7 +81,7 @@ class Handler(BaseHTTPRequestHandler):
         if not resource:
             return self.send_error(404)
         name, mime = resource
-        self.respond((STATIC / name).read_bytes(), mime)
+        self.respond((STATIC_DIR / name).read_bytes(), mime)
 
     def replay(self, request_id, request):
         saved = self.server.history.for_request(request_id)
@@ -110,6 +130,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == '__main__':
+    logging.basicConfig(level=log_level(), format="%(asctime)s %(levelname)s %(name)s %(message)s")
     try:
         server = BacktestServer(('127.0.0.1', 8721))
     except OSError:
@@ -117,6 +138,8 @@ if __name__ == '__main__':
     with server:
         url = 'http://127.0.0.1:%d/' % server.server_port
         print('FA -', url, '  Ctrl+C to stop', flush=True)
+        if server.data_hash is None:
+            LOG.warning("Market data unavailable. Saved history remains accessible.")
         if '--no-browser' not in sys.argv:
             webbrowser.open(url)
         try:

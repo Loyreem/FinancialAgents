@@ -4,7 +4,9 @@
 
 ## 在 Windows 上运行
 
-本机使用 Python 3.11 标准库。双击 `web.cmd`，或在项目根目录运行 `python -B app.py`。只监听 127.0.0.1，默认端口 8721，已占用时浏览器会打开新端口。在对应终端按 Ctrl+C 停止服务。没有后台定时任务。
+本机使用 Python 3.11 标准库。双击 `web.cmd` 即可启动。脚本优先使用项目内的 `.venv\Scripts\python.exe`，无需手动激活。找不到该文件时，脚本会调用系统路径中的 `python`。如需创建虚拟环境，在项目根目录运行一次 `python -m venv .venv`。
+
+只监听 127.0.0.1，默认端口 8721，已占用时浏览器会打开新端口。在对应终端按 Ctrl+C 停止服务。没有后台定时任务。
 
 行情已在本机准备好。若只拿到源码，需要把原始归档转换为 `data/btc.csv.gz`。执行 `python -B prepare.py <归档根目录>`。归档包含 klines/BTCUSDT/1m 下 2026-06-20 至 2026-10-31 的 BTCUSDT-1m-YYYY-MM-DD.zip 和同名 .CHECKSUM，以及根目录 BTCUSDT-funding-settlements.json。资金费文件是带 symbol、fundingTime、markPrice、fundingRate 的 JSON 数组，时间为 UTC 毫秒。脚本校验各日散列、连续分钟和回测期资金费时间。行情与个人运行数据均排除在 Git 之外。
 
@@ -23,6 +25,7 @@
 
 ## 程序结构和边界
 
+- `settings.py` 集中定义行情、历史数据库和网页资源的位置。程序启动时读取 `FA_LOG_LEVEL`，默认在终端显示 `INFO` 及以上级别的日志，也可以设置为 `WARNING` 或 `ERROR`。访问日志只显示请求方法、简化后的路由和状态码。
 - `app.py` 提供本地网页和 POST /run 接口。网页把参数发给 Python，取回 JSON 后绘图。
 - `signals.py` 只生成方向，包含 MACD 交叉、RSI 回穿与简化海龟通道突破。
 - `engine.py` 逐分钟推进，先结算已有仓位的资金费，再处理待成交指令、止损止盈和新信号。滑点已反映在价格中。多空共用一个仓位，数量向下取整到 0.001 BTC。双向指可做多或做空，持仓时忽略新信号。期末强制平仓。首版不模拟订单簿、排队、杠杆强平、账户层风控、接管或多策略组合。
@@ -57,4 +60,4 @@ GitHub Actions 的 `Backtest checks` 在向 main 提交或更新 PR、推送到 
 
 本地样本来自币安。Hyperliquid 的行情、费用、最小数量及合约规则需单独接入和验证。当前没有交易接口。
 
-[分阶段验收与协作方式](docs/roadmap.md) · [第一次实践](docs/lesson-01.md) · [用 SQL 核对历史记录](docs/lesson-02.md)
+[分阶段验收与协作方式](docs/roadmap.md) · [第一次实践](docs/lesson-01.md) · [用 SQL 核对历史记录](docs/lesson-02.md) · [统一路径和调整日志](docs/lesson-03.md)
